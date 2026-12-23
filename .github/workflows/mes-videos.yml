@@ -1,0 +1,35 @@
+name: Mes videos APK
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: Appliquer le patch
+        run: git apply videos-locales.patch
+      - name: Cles et signature
+        env:
+          PROPS: ${{ secrets.LOCAL_PROPERTIES_BASE64 }}
+        run: |
+          echo "$PROPS" | base64 --decode > local.properties
+          touch local.dev.properties
+          keytool -genkeypair -keystore "$RUNNER_TEMP/k.jks" -storepass android -keypass android -alias k -dname CN=Ali -keyalg RSA -validity 10000
+          {
+            echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/k.jks"
+            echo "NUVIO_RELEASE_KEY_ALIAS=k"
+            echo "NUVIO_RELEASE_KEY_PASSWORD=android"
+            echo "NUVIO_RELEASE_STORE_PASSWORD=android"
+          } >> "$GITHUB_ENV"
+      - run: ./gradlew :app:assembleFullDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: app/build/outputs/apk/full/debug/*.apk
+permissions: 
