@@ -510,10 +510,10 @@ index 6f721f1..acd83ac 100644
                                      route = Screen.Settings.route,
 diff --git a/app/src/main/java/com/nuvio/tv/localvideo/LocalVideosScreen.kt b/app/src/main/java/com/nuvio/tv/localvideo/LocalVideosScreen.kt
 new file mode 100644
-index 0000000..e74234d
+index 0000000..2196e3c
 --- /dev/null
 +++ b/app/src/main/java/com/nuvio/tv/localvideo/LocalVideosScreen.kt
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,278 @@
 +package com.nuvio.tv.localvideo
 +
 +import android.Manifest
@@ -524,6 +524,11 @@ index 0000000..e74234d
 +import android.os.storage.StorageManager
 +import android.provider.Settings
 +import java.io.File
++import androidx.activity.compose.BackHandler
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.focus.FocusRequester
++import androidx.compose.ui.focus.focusRequester
 +import android.net.Uri
 +import android.os.Build
 +import android.util.Size
@@ -634,6 +639,27 @@ index 0000000..e74234d
 +    return video.copy(art = frame)
 +}
 +
++/** A folder or a video shown in the grid. */
++private data class Entry(val name: String, val folder: String?, val video: LocalVideo?, val count: Int = 0)
++
++private var cache: List<LocalVideo>? = null
++
++private fun preferences(context: Context) = context.getSharedPreferences("local_videos", Context.MODE_PRIVATE)
++
++private fun hiddenFolders(context: Context): Set<String> =
++    preferences(context).getStringSet("hidden", emptySet()).orEmpty().toSet()
++
++/** Direct sub-folders (with videos) and videos of one folder. */
++private fun children(base: String, videos: List<LocalVideo>): List<Entry> {
++    val prefix = "$base/"
++    val under = videos.filter { it.uri.path.orEmpty().startsWith(prefix) }
++    val (nested, direct) = under.partition { it.uri.path!!.removePrefix(prefix).contains('/') }
++    val folders = nested.groupBy { it.uri.path!!.removePrefix(prefix).substringBefore('/') }
++        .map { (name, inside) -> Entry(name, prefix + name, null, inside.size) }
++        .sortedBy { it.name.lowercase() }
++    return folders + direct.map { Entry(it.title, null, it) }
++}
++
 +@OptIn(ExperimentalTvMaterial3Api::class)
 +@Composable
 +fun LocalVideosScreen(onPlay: (LocalVideo) -> Unit) {
@@ -641,52 +667,127 @@ index 0000000..e74234d
 +    val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
 +        else Manifest.permission.READ_EXTERNAL_STORAGE
 +    var refresh by remember { mutableIntStateOf(0) }
-+    var videos by remember { mutableStateOf<List<LocalVideo>?>(null) }
++    var videos by remember { mutableStateOf(cache) }
 +    var diagnostic by remember { mutableStateOf("") }
++    var folder by rememberSaveable { mutableStateOf<String?>(null) }
 +    var focused by remember { mutableStateOf<LocalVideo?>(null) }
++    val decorated = remember { mutableStateMapOf<Uri, LocalVideo>() }
++    val first = remember { FocusRequester() }
 +    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
 +
-+    LaunchedEffect(Unit) { ask.launch(permission) }
++    LaunchedEffect(Unit) { if (cache == null) ask.launch(permission) }
 +    LaunchedEffect(refresh) {
-+        val found = withContext(Dispatchers.IO) { scan(context) }
-+        diagnostic = withContext(Dispatchers.IO) { report(context) }
-+        videos = found
-+        found.forEachIndexed { index, video ->
-+            val done = withContext(Dispatchers.IO) { decorate(context, video) }
-+            videos = videos?.toMutableList()?.also { it[index] = done }
++        if (cache == null) {
++            val found = withContext(Dispatchers.IO) { scan(context) }
++            diagnostic = withContext(Dispatchers.IO) { report(context) }
++            cache = found
++            videos = found
++        }
++    }
++
++    val entries = remember(videos, folder) {
++        val hidden = hiddenFolders(context)
++        val shown = videos.orEmpty().filter { video -> hidden.none { video.uri.path!!.startsWith("$it/") } }
++        val here = folder
++        if (here != null) children(here, shown)
++        else roots(context).flatMap { children(it.absolutePath, shown) }.sortedBy { it.video != null }
++    }
++
++    BackHandler(enabled = folder != null) {
++        val parent = File(folder!!).parent
++        folder = if (roots(context).any { it.absolutePath == parent }) null else parent
++    }
++
++    LaunchedEffect(entries) {
++        if (entries.isNotEmpty()) {
++            kotlinx.coroutines.delay(100)
++            runCatching { first.requestFocus() }
++        }
++        entries.mapNotNull { it.video }.forEach { video ->
++            if (video.uri !in decorated) {
++                decorated[video.uri] = withContext(Dispatchers.IO) { decorate(context, video) }
++            }
 +        }
 +    }
 +
 +    Column(Modifier.fillMaxSize().padding(32.dp)) {
 +        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-+            Text("Mes vidéos", style = MaterialTheme.typography.headlineMedium)
-+            Button(onClick = { ask.launch(permission) }) { Text("Actualiser") }
++            Text(folder?.substringAfterLast('/') ?: "Mes vidéos", style = MaterialTheme.typography.headlineMedium)
++            Button(onClick = { cache = null; videos = null; ask.launch(permission) }) { Text("Actualiser") }
 +            if (!hasAllFilesAccess()) {
 +                Button(onClick = { openAllFilesSettings(context) }) { Text("Autoriser tous les fichiers") }
 +            }
 +        }
++        if (videos == null) Text("Recherche des vidéos…")
 +        if (videos?.isEmpty() == true) Text(diagnostic)
-+        if (!hasAllFilesAccess()) Text("Accès à tous les fichiers non accordé.")
 +        Text(focused?.let { "${it.title} ${it.year.orEmpty()}" }.orEmpty(), maxLines = 1)
 +        Text(focused?.overview.orEmpty(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-+        if (videos?.isEmpty() == true) Text("Aucune vidéo trouvée sur la clé USB ou le SSD.")
 +        LazyVerticalGrid(
 +            columns = GridCells.Adaptive(140.dp),
 +            contentPadding = PaddingValues(12.dp),
 +            horizontalArrangement = Arrangement.spacedBy(16.dp),
 +            verticalArrangement = Arrangement.spacedBy(16.dp)
 +        ) {
-+            items(videos.orEmpty()) { video ->
++            items(entries) { entry ->
++                val video = entry.video?.let { decorated[it.uri] ?: it }
++                val focusModifier = if (entry == entries.firstOrNull()) Modifier.focusRequester(first) else Modifier
 +                Column {
 +                    Card(
-+                        onClick = { onPlay(video) },
-+                        modifier = Modifier.aspectRatio(2f / 3f)
++                        onClick = {
++                            if (video != null) {
++                                onPlay(video)
++                            } else {
++                                folder = entry.folder
++                            }
++                        },
++                        modifier = focusModifier.aspectRatio(2f / 3f)
 +                            .onFocusChanged { if (it.isFocused) focused = video }
 +                    ) {
-+                        AsyncImage(video.art, video.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
++                        if (video != null) {
++                            AsyncImage(video.art, video.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
++                        } else {
++                            Box(Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.Center) {
++                                Text("📁 ${entry.name}\n${entry.count} vidéos")
++                            }
++                        }
 +                    }
-+                    Text(video.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
++                    Text(entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
 +                }
++            }
++        }
++    }
++}
++
++/** Settings pane: choose which top folders appear in "Mes vidéos". */
++@OptIn(ExperimentalTvMaterial3Api::class)
++@Composable
++fun MyVideosSettingsContent(initialFocusRequester: FocusRequester?) {
++    val context = LocalContext.current
++    var hidden by remember { mutableStateOf(hiddenFolders(context)) }
++    var folders by remember { mutableStateOf<List<String>>(emptyList()) }
++    LaunchedEffect(Unit) {
++        folders = withContext(Dispatchers.IO) {
++            val found = cache ?: scan(context).also { cache = it }
++            roots(context).flatMap { children(it.absolutePath, found) }.mapNotNull { it.folder }
++        }
++    }
++    androidx.compose.foundation.lazy.LazyColumn(
++        verticalArrangement = Arrangement.spacedBy(8.dp),
++        contentPadding = PaddingValues(16.dp)
++    ) {
++        item {
++            Button(
++                onClick = { cache = null },
++                modifier = if (initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier
++            ) { Text("Relancer le scan à la prochaine ouverture") }
++        }
++        items(folders.size) { index ->
++            val path = folders[index]
++            Button(onClick = {
++                hidden = if (path in hidden) hidden - path else hidden + path
++                preferences(context).edit().putStringSet("hidden", hidden).apply()
++            }) {
++                Text("${path.substringAfterLast('/')} : ${if (path in hidden) "masqué" else "affiché"}")
 +            }
 +        }
 +    }
@@ -726,6 +827,68 @@ index d5c092a..38d6a69 100644
      data object Settings : Screen("settings")
      data object LiveTv : Screen("live_tv")
      data object LiveTvPlayer : Screen("live_tv_player")
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt
+index 0e75fc3..7646c77 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt
+@@ -19,6 +19,7 @@ internal enum class SettingsCategory(val group: SettingsRailGroup) {
+     PLAYBACK(SettingsRailGroup.WATCH),
+     LIVE_TV(SettingsRailGroup.WATCH), // Live TV fork
+     ON_DEMAND(SettingsRailGroup.WATCH), // Live TV fork
++    MY_VIDEOS(SettingsRailGroup.WATCH),
+     SPORTS(SettingsRailGroup.WATCH), // Live TV fork
+     YOUTUBE(SettingsRailGroup.WATCH), // YouTube fork
+     CALENDAR(SettingsRailGroup.WATCH), // Live TV fork
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt
+index 504261d..823364d 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt
+@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.Search
+ import androidx.compose.material.icons.filled.Settings
+ import androidx.compose.material.icons.filled.Sync
+ import androidx.compose.material.icons.filled.Tune
++import androidx.compose.material.icons.filled.VideoLibrary
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+@@ -174,6 +175,7 @@ private fun settingsSectionSpec(category: SettingsCategory): SettingsSectionSpec
+     SettingsCategory.VPN -> SettingsSectionSpec(category, stringResource(R.string.settings_vpn), Icons.Default.Shield, destination = SettingsSectionDestination.Inline)
+     SettingsCategory.ADVANCED -> SettingsSectionSpec(category, stringResource(R.string.settings_advanced), Icons.Default.Build, destination = SettingsSectionDestination.Inline)
+     SettingsCategory.ABOUT -> SettingsSectionSpec(category, stringResource(R.string.about_title), Icons.Default.Info, destination = SettingsSectionDestination.Inline)
++    SettingsCategory.MY_VIDEOS -> SettingsSectionSpec(category, "Mes vidéos", Icons.Default.VideoLibrary, destination = SettingsSectionDestination.Inline)
+     SettingsCategory.DEBUG -> SettingsSectionSpec(category, stringResource(R.string.settings_debug), Icons.Default.BugReport, destination = SettingsSectionDestination.Inline)
+     // Live TV fork
+     SettingsCategory.LIVE_TV -> SettingsSectionSpec(category, stringResource(R.string.iptv_settings_live_tv), Icons.Default.LiveTv, destination = SettingsSectionDestination.Inline)
+@@ -271,6 +273,7 @@ fun SettingsScreen(
+             SettingsCategory.YOUTUBE to FocusRequester(),
+             SettingsCategory.SIDE_MENU to FocusRequester(),
+             SettingsCategory.CALENDAR to FocusRequester(),
++            SettingsCategory.MY_VIDEOS to FocusRequester(),
+             SettingsCategory.PLAYBACK to FocusRequester(),
+             SettingsCategory.ADVANCED to FocusRequester(),
+             SettingsCategory.ABOUT to FocusRequester(),
+@@ -1091,6 +1094,9 @@ private fun SettingsDetailPane(
+             }
+         )
+         SettingsCategory.DEBUG -> DebugSettingsContent()
++        SettingsCategory.MY_VIDEOS -> com.nuvio.tv.localvideo.MyVideosSettingsContent(
++            initialFocusRequester = if (allowDetailAutofocus) contentFocusRequesters[SettingsCategory.MY_VIDEOS] else null
++        )
+         SettingsCategory.LIVE_TV -> LiveTvSettingsContent(
+             page = LiveTvPage.HUB,
+             initialFocusRequester = if (allowDetailAutofocus) {
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsSearch.kt b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsSearch.kt
+index 3cdb9fc..7e0ae10 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsSearch.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsSearch.kt
+@@ -323,6 +323,7 @@ private fun categoryKeywords(category: SettingsCategory): String = when (categor
+     SettingsCategory.VPN -> "vpn wireguard nordvpn profile tunnel"
+     SettingsCategory.ADVANCED -> "advanced developer logs"
+     SettingsCategory.ABOUT -> "about version updates"
++    SettingsCategory.MY_VIDEOS -> "mes videos usb ssd dossiers"
+     SettingsCategory.DEBUG -> "debug logs"
+     SettingsCategory.EXPERIENCE -> "experience essential advanced"
+ }
 diff --git a/perso.p12 b/perso.p12
 new file mode 100644
 index 0000000000000000000000000000000000000000..9ab7ca87c87d3a8523975ec3031a7a7259c30f16
