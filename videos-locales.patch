@@ -476,14 +476,15 @@ index 07ce5b9..7813720 100644
 +    <string name="app_name">Nuvio Vidéos</string>
  </resources>
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 75fa688..cd72e54 100644
+index 75fa688..d20addb 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -34,6 +34,7 @@
+@@ -34,6 +34,8 @@
      <!-- Music fork: scanning audio on the device and USB drives. -->
      <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
      <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
 +    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
++    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
  
      <uses-feature
          android:name="android.hardware.touchscreen"
@@ -509,18 +510,22 @@ index 6f721f1..acd83ac 100644
                                      route = Screen.Settings.route,
 diff --git a/app/src/main/java/com/nuvio/tv/localvideo/LocalVideosScreen.kt b/app/src/main/java/com/nuvio/tv/localvideo/LocalVideosScreen.kt
 new file mode 100644
-index 0000000..c2fe9d9
+index 0000000..4ede4f5
 --- /dev/null
 +++ b/app/src/main/java/com/nuvio/tv/localvideo/LocalVideosScreen.kt
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,163 @@
 +package com.nuvio.tv.localvideo
 +
 +import android.Manifest
-+import android.content.ContentUris
 +import android.content.Context
++import android.content.Intent
++import android.media.ThumbnailUtils
++import android.os.Environment
++import android.os.storage.StorageManager
++import android.provider.Settings
++import java.io.File
 +import android.net.Uri
 +import android.os.Build
-+import android.provider.MediaStore
 +import android.util.Size
 +import androidx.activity.compose.rememberLauncherForActivityResult
 +import androidx.activity.result.contract.ActivityResultContracts
@@ -550,34 +555,49 @@ index 0000000..c2fe9d9
 +    val overview: String = ""
 +)
 +
-+/** Videos found on USB keys and USB SSDs. */
-+private fun scan(context: Context): List<LocalVideo> {
-+    val collections = if (Build.VERSION.SDK_INT >= 29) {
-+        MediaStore.getExternalVolumeNames(context)
-+            .filter { it != MediaStore.VOLUME_EXTERNAL_PRIMARY }
-+            .map { MediaStore.Video.Media.getContentUri(it) }
-+    } else listOf(MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
-+    val columns = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME)
-+    return collections.flatMap { base ->
-+        val found = mutableListOf<LocalVideo>()
-+        runCatching {
-+            context.contentResolver.query(base, columns, null, null, null)?.use { c ->
-+                while (c.moveToNext()) {
-+                    val name = c.getString(1).orEmpty().substringBeforeLast('.')
-+                    val year = Regex("(19|20)\\d{2}").findAll(name).lastOrNull()
-+                        ?.takeIf { it.range.first > 0 }
-+                    val title = (if (year != null) name.substring(0, year.range.first) else name)
-+                        .replace(Regex("[._\\[\\]()]+"), " ").trim()
-+                    found += LocalVideo(
-+                        ContentUris.withAppendedId(base, c.getLong(0)),
-+                        title.ifEmpty { name },
-+                        year?.value
-+                    )
-+                }
++private val extensions = setOf("mkv", "mp4", "avi", "m4v", "mov", "ts", "m2ts", "webm", "mpg", "mpeg", "wmv", "iso")
++
++/** Removable volumes: USB keys, USB disks, SD cards. */
++private fun roots(context: Context): List<File> {
++    val manager = context.getSystemService(StorageManager::class.java)
++    val declared = if (Build.VERSION.SDK_INT >= 30) {
++        manager.storageVolumes.filter { !it.isPrimary }.mapNotNull { it.directory }
++    } else emptyList()
++    val mounted = File("/storage").listFiles().orEmpty()
++        .filter { it.name != "emulated" && it.name != "self" }
++    return (declared + mounted).distinctBy { it.absolutePath }
++}
++
++/** Reads the folders directly, without the Android media index. */
++private fun scan(context: Context): List<LocalVideo> =
++    roots(context).flatMap { root ->
++        root.walkTopDown()
++            .onEnter { it == root || (it.name != "Android" && !it.name.startsWith(".")) }
++            .filter { it.isFile && !it.name.startsWith(".") && it.extension.lowercase() in extensions }
++            .map { file ->
++                val name = file.nameWithoutExtension
++                val year = Regex("(19|20)\\d{2}").findAll(name).lastOrNull()
++                    ?.takeIf { it.range.first > 0 }
++                val title = (if (year != null) name.substring(0, year.range.first) else name)
++                    .replace(Regex("[._\\[\\]()]+"), " ").trim()
++                LocalVideo(Uri.fromFile(file), title.ifEmpty { name }, year?.value)
 +            }
-+        }
-+        found
++            .toList()
 +    }.sortedBy { it.title.lowercase() }
++
++private fun hasAllFilesAccess() =
++    Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
++
++private fun openAllFilesSettings(context: Context) {
++    if (Build.VERSION.SDK_INT < 30) return
++    val opened = runCatching {
++        context.startActivity(
++            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))
++        )
++    }.isSuccess
++    if (!opened) runCatching {
++        context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
++    }
 +}
 +
 +/** Poster and synopsis from TMDB; otherwise a frame from the video. */
@@ -597,7 +617,7 @@ index 0000000..c2fe9d9
 +        }
 +    }
 +    val frame = if (Build.VERSION.SDK_INT >= 29) {
-+        runCatching { context.contentResolver.loadThumbnail(video.uri, Size(342, 513), null) }.getOrNull()
++        runCatching { ThumbnailUtils.createVideoThumbnail(File(video.uri.path!!), Size(342, 513), null) }.getOrNull()
 +    } else null
 +    return video.copy(art = frame)
 +}
@@ -627,7 +647,12 @@ index 0000000..c2fe9d9
 +        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
 +            Text("Mes vidéos", style = MaterialTheme.typography.headlineMedium)
 +            Button(onClick = { ask.launch(permission) }) { Text("Actualiser") }
++            if (!hasAllFilesAccess()) {
++                Button(onClick = { openAllFilesSettings(context) }) { Text("Autoriser tous les fichiers") }
++            }
 +        }
++        Text("Disques détectés : " + roots(context).joinToString { it.name }.ifEmpty { "aucun" })
++        if (!hasAllFilesAccess()) Text("Accès à tous les fichiers non accordé.")
 +        Text(focused?.let { "${it.title} ${it.year.orEmpty()}" }.orEmpty(), maxLines = 1)
 +        Text(focused?.overview.orEmpty(), maxLines = 2, overflow = TextOverflow.Ellipsis)
 +        if (videos?.isEmpty() == true) Text("Aucune vidéo trouvée sur la clé USB ou le SSD.")
