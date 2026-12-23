@@ -1,0 +1,212 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 75fa688..cd72e54 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -34,6 +34,7 @@
+     <!-- Music fork: scanning audio on the device and USB drives. -->
+     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
++    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+ 
+     <uses-feature
+         android:name="android.hardware.touchscreen"
+diff --git a/app/src/main/java/com/nuvio/tv/MainActivity.kt b/app/src/main/java/com/nuvio/tv/MainActivity.kt
+index 6f721f1..acd83ac 100644
+--- a/app/src/main/java/com/nuvio/tv/MainActivity.kt
++++ b/app/src/main/java/com/nuvio/tv/MainActivity.kt
+@@ -1268,6 +1268,7 @@ open class MainActivity : ComponentActivity() {
+                             add(Screen.Calendar.route)
+                             add(Screen.Search.route)
+                             add(Screen.Library.route)
++                            add(Screen.LocalVideos.route)
+                             add(Screen.Settings.route)
+                             if (discoverLocation == DiscoverLocation.IN_SIDEBAR) {
+                                 add(Screen.Discover.route)
+@@ -1332,6 +1333,7 @@ open class MainActivity : ComponentActivity() {
+                                 if (id in pages.LIVE_FAMILY) lineDone = true
+                                 add(if (line) item.copy(sectionStart = true) else item)
+                             }
++                            add(DrawerItem(route = Screen.LocalVideos.route, label = "Mes vidéos", icon = Icons.Default.VideoLibrary))
+                             add(
+                                 DrawerItem(
+                                     route = Screen.Settings.route,
+diff --git a/app/src/main/java/com/nuvio/tv/localvideo/LocalVideosScreen.kt b/app/src/main/java/com/nuvio/tv/localvideo/LocalVideosScreen.kt
+new file mode 100644
+index 0000000..c2fe9d9
+--- /dev/null
++++ b/app/src/main/java/com/nuvio/tv/localvideo/LocalVideosScreen.kt
+@@ -0,0 +1,139 @@
++package com.nuvio.tv.localvideo
++
++import android.Manifest
++import android.content.ContentUris
++import android.content.Context
++import android.net.Uri
++import android.os.Build
++import android.provider.MediaStore
++import android.util.Size
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.lazy.grid.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.focus.onFocusChanged
++import androidx.compose.ui.layout.ContentScale
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.tv.material3.*
++import coil3.compose.AsyncImage
++import com.nuvio.tv.BuildConfig
++import java.net.URL
++import java.net.URLEncoder
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
++import org.json.JSONObject
++
++data class LocalVideo(
++    val uri: Uri,
++    val title: String,
++    val year: String?,
++    val art: Any? = null,
++    val overview: String = ""
++)
++
++/** Videos found on USB keys and USB SSDs. */
++private fun scan(context: Context): List<LocalVideo> {
++    val collections = if (Build.VERSION.SDK_INT >= 29) {
++        MediaStore.getExternalVolumeNames(context)
++            .filter { it != MediaStore.VOLUME_EXTERNAL_PRIMARY }
++            .map { MediaStore.Video.Media.getContentUri(it) }
++    } else listOf(MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
++    val columns = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME)
++    return collections.flatMap { base ->
++        val found = mutableListOf<LocalVideo>()
++        runCatching {
++            context.contentResolver.query(base, columns, null, null, null)?.use { c ->
++                while (c.moveToNext()) {
++                    val name = c.getString(1).orEmpty().substringBeforeLast('.')
++                    val year = Regex("(19|20)\\d{2}").findAll(name).lastOrNull()
++                        ?.takeIf { it.range.first > 0 }
++                    val title = (if (year != null) name.substring(0, year.range.first) else name)
++                        .replace(Regex("[._\\[\\]()]+"), " ").trim()
++                    found += LocalVideo(
++                        ContentUris.withAppendedId(base, c.getLong(0)),
++                        title.ifEmpty { name },
++                        year?.value
++                    )
++                }
++            }
++        }
++        found
++    }.sortedBy { it.title.lowercase() }
++}
++
++/** Poster and synopsis from TMDB; otherwise a frame from the video. */
++private fun decorate(context: Context, video: LocalVideo): LocalVideo {
++    if (BuildConfig.TMDB_API_KEY.isNotBlank() && video.year != null) {
++        val match = runCatching {
++            val url = "https://api.themoviedb.org/3/search/movie?api_key=${BuildConfig.TMDB_API_KEY}" +
++                "&language=fr-FR&year=${video.year}&query=${URLEncoder.encode(video.title, "UTF-8")}"
++            JSONObject(URL(url).readText()).getJSONArray("results").optJSONObject(0)
++        }.getOrNull()
++        val poster = match?.optString("poster_path").orEmpty()
++        if (match != null && poster.startsWith("/")) {
++            return video.copy(
++                art = "https://image.tmdb.org/t/p/w342$poster",
++                overview = match.optString("overview")
++            )
++        }
++    }
++    val frame = if (Build.VERSION.SDK_INT >= 29) {
++        runCatching { context.contentResolver.loadThumbnail(video.uri, Size(342, 513), null) }.getOrNull()
++    } else null
++    return video.copy(art = frame)
++}
++
++@OptIn(ExperimentalTvMaterial3Api::class)
++@Composable
++fun LocalVideosScreen(onPlay: (LocalVideo) -> Unit) {
++    val context = LocalContext.current
++    val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
++        else Manifest.permission.READ_EXTERNAL_STORAGE
++    var refresh by remember { mutableIntStateOf(0) }
++    var videos by remember { mutableStateOf<List<LocalVideo>?>(null) }
++    var focused by remember { mutableStateOf<LocalVideo?>(null) }
++    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
++
++    LaunchedEffect(Unit) { ask.launch(permission) }
++    LaunchedEffect(refresh) {
++        val found = withContext(Dispatchers.IO) { scan(context) }
++        videos = found
++        found.forEachIndexed { index, video ->
++            val done = withContext(Dispatchers.IO) { decorate(context, video) }
++            videos = videos?.toMutableList()?.also { it[index] = done }
++        }
++    }
++
++    Column(Modifier.fillMaxSize().padding(32.dp)) {
++        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
++            Text("Mes vidéos", style = MaterialTheme.typography.headlineMedium)
++            Button(onClick = { ask.launch(permission) }) { Text("Actualiser") }
++        }
++        Text(focused?.let { "${it.title} ${it.year.orEmpty()}" }.orEmpty(), maxLines = 1)
++        Text(focused?.overview.orEmpty(), maxLines = 2, overflow = TextOverflow.Ellipsis)
++        if (videos?.isEmpty() == true) Text("Aucune vidéo trouvée sur la clé USB ou le SSD.")
++        LazyVerticalGrid(
++            columns = GridCells.Adaptive(140.dp),
++            contentPadding = PaddingValues(12.dp),
++            horizontalArrangement = Arrangement.spacedBy(16.dp),
++            verticalArrangement = Arrangement.spacedBy(16.dp)
++        ) {
++            items(videos.orEmpty()) { video ->
++                Column {
++                    Card(
++                        onClick = { onPlay(video) },
++                        modifier = Modifier.aspectRatio(2f / 3f)
++                            .onFocusChanged { if (it.isFocused) focused = video }
++                    ) {
++                        AsyncImage(video.art, video.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
++                    }
++                    Text(video.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
++                }
++            }
++        }
++    }
++}
+diff --git a/app/src/main/java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt b/app/src/main/java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt
+index af11862..45e86ba 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/navigation/NuvioNavHost.kt
+@@ -1946,6 +1946,18 @@ private fun PlaybackNavHost(
+             )
+         }
+ 
++        forkPageComposable(Screen.LocalVideos.route) {
++            com.nuvio.tv.localvideo.LocalVideosScreen(onPlay = { video ->
++                navController.navigate(
++                    Screen.Player.createRoute(
++                        streamUrl = video.uri.toString(),
++                        title = video.title,
++                        year = video.year
++                    )
++                )
++            })
++        }
++
+         composable(Screen.YouTube.route) {
+             // YouTube fork: browse and search, played in Nuvio's own player.
+             com.nuvio.tv.youtube.YouTubeScreen(
+diff --git a/app/src/main/java/com/nuvio/tv/ui/navigation/Screen.kt b/app/src/main/java/com/nuvio/tv/ui/navigation/Screen.kt
+index d5c092a..38d6a69 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/navigation/Screen.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/navigation/Screen.kt
+@@ -145,6 +145,7 @@ sealed class Screen(val route: String) {
+     data object Search : Screen("search")
+     data object Discover : Screen("discover")
+     data object Library : Screen("library")
++    data object LocalVideos : Screen("local_videos")
+     data object Settings : Screen("settings")
+     data object LiveTv : Screen("live_tv")
+     data object LiveTvPlayer : Screen("live_tv_player")
