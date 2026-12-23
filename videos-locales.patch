@@ -1,3 +1,480 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 645a1d2..c028f2c 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -252,9 +252,19 @@ android {
+         }
+     }
+ 
++    signingConfigs {
++        create("perso") {
++            storeFile = rootProject.file("perso.p12")
++            storeType = "pkcs12"
++            storePassword = "android"
++            keyAlias = "k"
++            keyPassword = "android"
++        }
++    }
++
+     buildTypes {
+         debug {
+-            signingConfig = signingConfigs.getByName("release")
++            signingConfig = signingConfigs.getByName("perso")
+             isDebuggable = parseBooleanProperty(providers.gradleProperty("debuggable").orNull)
+             isMinifyEnabled = false
+ 
+@@ -464,7 +474,7 @@ androidComponents {
+     onVariants(selector().withBuildType("debug")) { variant ->
+         val isPlaystore = variant.productFlavors.any { it.second == "playstore" }
+         // -PlivetvDebugAppId=<id> installs a debug build next to another copy (own data, own icon).
+-        val debugAppId = (findProperty("livetvDebugAppId") as String?)?.takeIf { it.isNotBlank() } ?: "com.nuvio.livetv"
++        val debugAppId = (findProperty("livetvDebugAppId") as String?)?.takeIf { it.isNotBlank() } ?: "com.ali.nuviovideos"
+         variant.applicationId.set(if (isPlaystore) "com.nuvio.appdebug" else debugAppId)
+     }
+     // Live TV fork: release builds get their own app ID too, so they install next to official
+diff --git a/app/src/debug/res/values/strings.xml b/app/src/debug/res/values/strings.xml
+index e4e4fe1..e1901cf 100644
+--- a/app/src/debug/res/values/strings.xml
++++ b/app/src/debug/res/values/strings.xml
+@@ -1,3 +1,3 @@
+ <resources>
+-    <string name="app_name">Nuvio One Debug</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/java/com/nuvio/tv/core/build/AppFeaturePolicy.kt b/app/src/full/java/com/nuvio/tv/core/build/AppFeaturePolicy.kt
+index fe00a64..ef3b3a9 100644
+--- a/app/src/full/java/com/nuvio/tv/core/build/AppFeaturePolicy.kt
++++ b/app/src/full/java/com/nuvio/tv/core/build/AppFeaturePolicy.kt
+@@ -2,7 +2,7 @@ package com.nuvio.tv.core.build
+ 
+ object AppFeaturePolicy {
+     val pluginsEnabled: Boolean = true
+-    val inAppUpdatesEnabled: Boolean = true
++    val inAppUpdatesEnabled: Boolean = false
+     val inAppTrailerPlaybackEnabled: Boolean = true
+     val externalTrailerPlaybackEnabled: Boolean = true
+     val supportNuvioEnabled: Boolean = true
+diff --git a/app/src/full/java/com/nuvio/tv/updater/UpdateRepository.kt b/app/src/full/java/com/nuvio/tv/updater/UpdateRepository.kt
+index 4cce123..6cd7696 100644
+--- a/app/src/full/java/com/nuvio/tv/updater/UpdateRepository.kt
++++ b/app/src/full/java/com/nuvio/tv/updater/UpdateRepository.kt
+@@ -22,6 +22,9 @@ class UpdateRepository @Inject constructor(
+ ) {
+ 
+     suspend fun getLatestUpdate(channel: UpdateChannel): Result<AppUpdate> {
++        if (!com.nuvio.tv.core.build.AppFeaturePolicy.inAppUpdatesEnabled) {
++            return Result.failure(IllegalStateException("Mises à jour désactivées"))
++        }
+         // Test builds are their own app: they update only from the tester-only service, never from
+         // the public releases.
+         if (BuildConfig.NUVIO_CHANNEL == "test") {
+diff --git a/app/src/full/res/values-ar/livetv_app_name.xml b/app/src/full/res/values-ar/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-ar/livetv_app_name.xml
++++ b/app/src/full/res/values-ar/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-b+es+419/livetv_app_name.xml b/app/src/full/res/values-b+es+419/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-b+es+419/livetv_app_name.xml
++++ b/app/src/full/res/values-b+es+419/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-b+sr+Latn/livetv_app_name.xml b/app/src/full/res/values-b+sr+Latn/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-b+sr+Latn/livetv_app_name.xml
++++ b/app/src/full/res/values-b+sr+Latn/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-bg/livetv_app_name.xml b/app/src/full/res/values-bg/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-bg/livetv_app_name.xml
++++ b/app/src/full/res/values-bg/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-bn/livetv_app_name.xml b/app/src/full/res/values-bn/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-bn/livetv_app_name.xml
++++ b/app/src/full/res/values-bn/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-bs/livetv_app_name.xml b/app/src/full/res/values-bs/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-bs/livetv_app_name.xml
++++ b/app/src/full/res/values-bs/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-cs/livetv_app_name.xml b/app/src/full/res/values-cs/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-cs/livetv_app_name.xml
++++ b/app/src/full/res/values-cs/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-da/livetv_app_name.xml b/app/src/full/res/values-da/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-da/livetv_app_name.xml
++++ b/app/src/full/res/values-da/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-de/livetv_app_name.xml b/app/src/full/res/values-de/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-de/livetv_app_name.xml
++++ b/app/src/full/res/values-de/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-el/livetv_app_name.xml b/app/src/full/res/values-el/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-el/livetv_app_name.xml
++++ b/app/src/full/res/values-el/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-es/livetv_app_name.xml b/app/src/full/res/values-es/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-es/livetv_app_name.xml
++++ b/app/src/full/res/values-es/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-fr/livetv_app_name.xml b/app/src/full/res/values-fr/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-fr/livetv_app_name.xml
++++ b/app/src/full/res/values-fr/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-hi/livetv_app_name.xml b/app/src/full/res/values-hi/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-hi/livetv_app_name.xml
++++ b/app/src/full/res/values-hi/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-hr/livetv_app_name.xml b/app/src/full/res/values-hr/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-hr/livetv_app_name.xml
++++ b/app/src/full/res/values-hr/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-in/livetv_app_name.xml b/app/src/full/res/values-in/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-in/livetv_app_name.xml
++++ b/app/src/full/res/values-in/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-it/livetv_app_name.xml b/app/src/full/res/values-it/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-it/livetv_app_name.xml
++++ b/app/src/full/res/values-it/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-iw/livetv_app_name.xml b/app/src/full/res/values-iw/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-iw/livetv_app_name.xml
++++ b/app/src/full/res/values-iw/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-ja/livetv_app_name.xml b/app/src/full/res/values-ja/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-ja/livetv_app_name.xml
++++ b/app/src/full/res/values-ja/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-lt/livetv_app_name.xml b/app/src/full/res/values-lt/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-lt/livetv_app_name.xml
++++ b/app/src/full/res/values-lt/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-nl/livetv_app_name.xml b/app/src/full/res/values-nl/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-nl/livetv_app_name.xml
++++ b/app/src/full/res/values-nl/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-no/livetv_app_name.xml b/app/src/full/res/values-no/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-no/livetv_app_name.xml
++++ b/app/src/full/res/values-no/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-pl/livetv_app_name.xml b/app/src/full/res/values-pl/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-pl/livetv_app_name.xml
++++ b/app/src/full/res/values-pl/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-pt-rBR/livetv_app_name.xml b/app/src/full/res/values-pt-rBR/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-pt-rBR/livetv_app_name.xml
++++ b/app/src/full/res/values-pt-rBR/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-pt-rPT/livetv_app_name.xml b/app/src/full/res/values-pt-rPT/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-pt-rPT/livetv_app_name.xml
++++ b/app/src/full/res/values-pt-rPT/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-ro/livetv_app_name.xml b/app/src/full/res/values-ro/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-ro/livetv_app_name.xml
++++ b/app/src/full/res/values-ro/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-ru/livetv_app_name.xml b/app/src/full/res/values-ru/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-ru/livetv_app_name.xml
++++ b/app/src/full/res/values-ru/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-sk/livetv_app_name.xml b/app/src/full/res/values-sk/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-sk/livetv_app_name.xml
++++ b/app/src/full/res/values-sk/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-sl/livetv_app_name.xml b/app/src/full/res/values-sl/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-sl/livetv_app_name.xml
++++ b/app/src/full/res/values-sl/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-sq/livetv_app_name.xml b/app/src/full/res/values-sq/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-sq/livetv_app_name.xml
++++ b/app/src/full/res/values-sq/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-sv/livetv_app_name.xml b/app/src/full/res/values-sv/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-sv/livetv_app_name.xml
++++ b/app/src/full/res/values-sv/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-ta/livetv_app_name.xml b/app/src/full/res/values-ta/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-ta/livetv_app_name.xml
++++ b/app/src/full/res/values-ta/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-tr/livetv_app_name.xml b/app/src/full/res/values-tr/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-tr/livetv_app_name.xml
++++ b/app/src/full/res/values-tr/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-uk/livetv_app_name.xml b/app/src/full/res/values-uk/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-uk/livetv_app_name.xml
++++ b/app/src/full/res/values-uk/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-vi/livetv_app_name.xml b/app/src/full/res/values-vi/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-vi/livetv_app_name.xml
++++ b/app/src/full/res/values-vi/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-zh-rCN/livetv_app_name.xml b/app/src/full/res/values-zh-rCN/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-zh-rCN/livetv_app_name.xml
++++ b/app/src/full/res/values-zh-rCN/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values-zh-rTW/livetv_app_name.xml b/app/src/full/res/values-zh-rTW/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values-zh-rTW/livetv_app_name.xml
++++ b/app/src/full/res/values-zh-rTW/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
+diff --git a/app/src/full/res/values/livetv_app_name.xml b/app/src/full/res/values/livetv_app_name.xml
+index 07ce5b9..7813720 100644
+--- a/app/src/full/res/values/livetv_app_name.xml
++++ b/app/src/full/res/values/livetv_app_name.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Live TV fork: the launcher name. Overrides Nuvio's app_name for the "full" build. -->
+ <resources>
+-    <string name="app_name">Nuvio One</string>
++    <string name="app_name">Nuvio Vidéos</string>
+ </resources>
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
 index 75fa688..cd72e54 100644
 --- a/app/src/main/AndroidManifest.xml
@@ -210,3 +687,60 @@ index d5c092a..38d6a69 100644
      data object Settings : Screen("settings")
      data object LiveTv : Screen("live_tv")
      data object LiveTvPlayer : Screen("live_tv_player")
+diff --git a/perso.p12 b/perso.p12
+new file mode 100644
+index 0000000000000000000000000000000000000000..9ab7ca87c87d3a8523975ec3031a7a7259c30f16
+GIT binary patch
+literal 2550
+zcmai$S5(u95{F5Z0D;gXQUpPI`_lx$L}^Ns0HG{hDS-f?NLK+9klq9Z5oyvibX>qj
+zFH)qfC;^mSg-c&La@lk5(Z_w5GiScv!#vG*2B07|!5|1gLA-<`BqDVpcafkopj-+f
+z14=<WImM3v3S{$l1ka^FW=_!r7({p4XulH>VDW2!Apt!={P)NN@IvXc#5l&UY!pX;
+z!Sr+h6P*5k+rS7I9l!@i+=|ozIYXcz2`Gwnz|VA)wV`xC_gzgD{Q%1Y3dH+-`|wE#
+zEj5n$j^bj1%D&OnsM5-@aIGJn-n&ZyC%S){22t)KZu<LR$e`MEFyEUrc)l2oV^`&k
+zanx<WXVqU>dXI{jcD+_Pam`}-)ud0AGke4^YHB|#)w*s%XncM{2G>;6!4aomdu$ex
+zRhl0Wo}L>X9Y_1rN!SyM&Y#^PhrTsPRCB)^-qFVPbB~y9p7^3%n!5J9a47sC2sG46
+zH0F8x#wki1JQaD^t~@7^l;i%9Iaa(5>?qE?Ji}D+IPtbjO@Nh#j#S6;z6bQ}dEl#V
+zpV4<X&(_k>E=qfubJpQnC_Nd!HJy87P(+67Go07mz@bIRt6qxbN?v%=LfgKB3DlR6
+zG05onU7gJLKxWADsBNh1b_*dmlA3fq&-WTP7u0M`xchCv57f2RNC-OnR(xXutG0It
+zUZ1Y`sLOaVAaylZ3KlJippd+JhI3?#at!6xx#^|?+oe0k#*nF(XGgP^?|G|_e}{%M
+zDIJH2KDLloa`5DL?sqefzRovS$8$XbnQU!%M0n(@B!9PpNh|U_kbT~Hd562+`j09k
+zA$!-oHK=w=JMSiR8zuOm#y`CtvwcCd+hQ?na(1P=nQtdRw1!|P@U1}9Qod0?zbDy-
+zYmY1S&zEW#n2T@tGyG5KlHq>+D(0K9AaGB0|MxQ2bRIhScC8MuoP?VNt$hBt9!|2O
+zeIGxg$j`gL`I!g{&>cp6n>L;@KOy9N**&m%r&BuQ^G3CoZDi*<ZFZ>5qwg7DRAty8
+zgucYDy4a-f5PLBx;{J_!rXVj*#0NCHk_Fyh+U%<J^x=ps)cT9aP~&s+3#!%UG%+^Z
+zX80Lb!o<hPht>l^lidID76gWRnWUIf*PjPQ$86<ykE(dOu{>_X!7n*8Z$A7oCN{sx
+z&qW&n?{?xtoLniPf_fui8FMpL>*jVuPIr@SeeeT6Dh45TCS*u9>Rc2sp}MjXc;s&q
+z17uF39Un4^d2o69bXy&5*SZyGaaiWGeQVkaZBBh6ya!8&`pjnbs$~~z`37I`x9slZ
+zlmNGJDQxg9HkRKIf*mh>(q5*XYU|rAB6sxsa^bA)d$TRom}G?_<1Qs7y_}RD_uK+@
+zDc(^BVhO^8_=gQX7^yUOESV)X?!6oRm6WzU8uRL^yRLcf_N)bfC`<z=u=HQ|`;QP{
+z(NGF3;uJqPt^07s|GR>T0R%n`<xZjWzX^a}AheFbLgC`S3IK~z;D|?sKg%Lfonl67
+zY@ihA!069zyc^PIezq}0Pa4U+M`>3z#u6$Q85;PWLQNZP_TQ*hGJf4T6}Ur1DtF;+
+z+<v;dr|*F)^iwgTHBlNF1!+$0F&m_xw~=U^?%A1^SoQ?gTAin3Hg-tsgqr50Kzm5%
+z{&2v-qH|#RLU<zcaUY-aSq<Emzv}hgN%)enhA}}1qgu%R8qv-Plg`z}Gm2L!4>?Me
+zGBB1+>06?QT2Te>Vt%q8dK-o4Xr%>RtdlHMbjXDSXY>t8rfVDrb~ibcU(Sx7H)US8
+zvKpGZSPwNP2B+^=e5G#u9X|}Dw60>a<HOpNdw6j|c$p%56Y+;5uXz&D1xCtrnhAvI
+zgAYH%X*{a&gM1<~X+sh`7SH@^n<d5X6sLCwrEQMr6Sj)eK2tPwLS;}yGuFJ8W#<^p
+zG%t_RH37~Z;nw1Fc6}N^pJHR2YL52)idx;&ixf{;$(6Uvy0I6tU1=wDW|Qr9m0t{c
+zab2ZzRW{t`6VYq~xI9~X)3pazT3Jv`Tv?E8fRq2Am~K9}s(B<1GGdR(_#%5UJCm%=
+z&Hqs}v+Q`Q`f>e<yddt{yC0W?mNlC;*2kwtNRc%`W`qS7DMf*>Z82PIdtGX>cT7Fx
+z;~~H9XnTx@{L&Wvn3v0H<Wny<1CuGu+{l_&&h}4CO3puD_hTQVhRkVJ6WflUIK~CA
+zZEYl)e2Z;Ec5$zIak3@NRbM=3EW#{L%W@))Dl2CuiSh95s<*Vud}>^@#6OXbdOqxU
+zcSmkk^2mCn-^f4nno`QN--I}SZFg+|&n=6jfuU8;2W$5hAQo~{hvIYkD)YxA>b_O3
+zv~q<X>))zE_>~)F>jxh41V>VSxOuiGkM57+t51%Z8j|b3%DkA!#@HkERk33REzLeW
+zy6~*3eW;o<`yq^VBbvkr;`AezOe(2Xn3ea7u9I%vbU8G3FCY1&6BmbFR&NRI3>MRX
+z?VPn)^76PxdpYP#t~Z2(Y@n4yS^stFXKr4ah|zT$T;lp!`g3gEhgP1sfyqs3q~h1b
+z=mwY9kGv<O&J-%P8Yw7$(A=8l9KW%lz-OecS0Z-(%%~^8Lu(P4lJ>(Ukg2)EIQACn
+z1^)jWxM{AA)@+csSX}BB5#~-l!X|1U)UbiXy77k2qm&NJRB#l<G+Qg}wt`d9n&c$=
+zhO%d?7miVUJhEZD^#TC$p9zUpQh<EY%2+n4)Zr#CDK<L7FWcXTQZBIfswm_K#j=p;
+zt6#PH_Mc$xNMst?Z)OEZ=4?gKj?DIEuqH57gYUHbdv5nHGu!h$CJr$88dt2+qgKbp
+zJiZMan6i#pE?JQ!%B*APSIexa?=zA9Hs~0|uA!>=o~IBK9RuA;`^Iwh!98s6*`2l>
+z!8@FIZ6&`^KjfewsxV%sL^_9IuHtop9}3POQS%W)C|#e`J2Sf@)HAJR5wUtpSR#*6
+z9s^g?xtp-+`I*c}-CjM{x_!m%M$g=4QhP2;Sp22@!1!E&$hF6GJ|@B=J5-k5t2mEL
+zmxezuFI+(itfI&WQl~DBW^?Rbj4qnp4jiSRH}X-Fr6~evqN#b}U$1kqc*jLO0Z*xp
+zXCz^4sVyc%6R@el;N#!B#xnGl55l!OwUgNB4mIwDI%-^!Qvq0i2^PU22R#p_a|eWe
+zBTl)qP!6)~3?oZ6SKbS!WR+cZ;Heb)y*8i@$N|V-9}^e^qk{?vfK-eO_Js5cZ_e?q
+l+g@<(yT6Ml-H!@GR?6}W9}kE^=|73!T%wJNdH%8Qe*rXqiu3>g
+
+literal 0
+HcmV?d00001
+
