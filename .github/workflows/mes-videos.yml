@@ -32,4 +32,4 @@ jobs:
         with:
           name: apk
           path: app/build/outputs/apk/full/debug/*.apk
-permissions: 
+
