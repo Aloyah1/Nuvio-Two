@@ -510,10 +510,10 @@ index 6f721f1..acd83ac 100644
                                      route = Screen.Settings.route,
 diff --git a/app/src/main/java/com/nuvio/tv/localvideo/LocalVideosScreen.kt b/app/src/main/java/com/nuvio/tv/localvideo/LocalVideosScreen.kt
 new file mode 100644
-index 0000000..4ede4f5
+index 0000000..e74234d
 --- /dev/null
 +++ b/app/src/main/java/com/nuvio/tv/localvideo/LocalVideosScreen.kt
-@@ -0,0 +1,163 @@
+@@ -0,0 +1,177 @@
 +package com.nuvio.tv.localvideo
 +
 +import android.Manifest
@@ -566,6 +566,11 @@ index 0000000..4ede4f5
 +    val mounted = File("/storage").listFiles().orEmpty()
 +        .filter { it.name != "emulated" && it.name != "self" }
 +    return (declared + mounted).distinctBy { it.absolutePath }
++        .map { root ->
++            if (root.listFiles().isNullOrEmpty()) {
++                File("/mnt/media_rw", root.name).takeIf { !it.listFiles().isNullOrEmpty() } ?: root
++            } else root
++        }
 +}
 +
 +/** Reads the folders directly, without the Android media index. */
@@ -584,6 +589,13 @@ index 0000000..4ede4f5
 +            }
 +            .toList()
 +    }.sortedBy { it.title.lowercase() }
++
++/** One line per disk: can it be read, and what is in it. */
++private fun report(context: Context): String = roots(context).joinToString("\n") { root ->
++    val entries = root.listFiles()
++    if (entries == null) "${root.path} : lecture refusée"
++    else "${root.path} : ${entries.size} éléments : " + entries.take(6).joinToString { it.name }
++}.ifEmpty { "Aucun disque détecté" }
 +
 +private fun hasAllFilesAccess() =
 +    Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
@@ -630,12 +642,14 @@ index 0000000..4ede4f5
 +        else Manifest.permission.READ_EXTERNAL_STORAGE
 +    var refresh by remember { mutableIntStateOf(0) }
 +    var videos by remember { mutableStateOf<List<LocalVideo>?>(null) }
++    var diagnostic by remember { mutableStateOf("") }
 +    var focused by remember { mutableStateOf<LocalVideo?>(null) }
 +    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
 +
 +    LaunchedEffect(Unit) { ask.launch(permission) }
 +    LaunchedEffect(refresh) {
 +        val found = withContext(Dispatchers.IO) { scan(context) }
++        diagnostic = withContext(Dispatchers.IO) { report(context) }
 +        videos = found
 +        found.forEachIndexed { index, video ->
 +            val done = withContext(Dispatchers.IO) { decorate(context, video) }
@@ -651,7 +665,7 @@ index 0000000..4ede4f5
 +                Button(onClick = { openAllFilesSettings(context) }) { Text("Autoriser tous les fichiers") }
 +            }
 +        }
-+        Text("Disques détectés : " + roots(context).joinToString { it.name }.ifEmpty { "aucun" })
++        if (videos?.isEmpty() == true) Text(diagnostic)
 +        if (!hasAllFilesAccess()) Text("Accès à tous les fichiers non accordé.")
 +        Text(focused?.let { "${it.title} ${it.year.orEmpty()}" }.orEmpty(), maxLines = 1)
 +        Text(focused?.overview.orEmpty(), maxLines = 2, overflow = TextOverflow.Ellipsis)
